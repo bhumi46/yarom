@@ -1,0 +1,24 @@
+# Google API Libraries
+google-api-python-client==2.108.0
+google-auth-httplib2==0.1.1
+google-auth-oauthlib==1.1.0
+
+# AI/LLM Integration
+openai==1.6.1
+
+# Scheduling and Tasks
+schedule==1.2.1
+python-dateutil==2.8.2
+
+# CLI and Output
+rich==13.7.0
+click==8.1.7
+
+# Environment and Config
+python-dotenv==1.0.0
+
+# Async Support
+aiohttp==3.9.1
+
+# Date/Time handling
+pytz==2023.3

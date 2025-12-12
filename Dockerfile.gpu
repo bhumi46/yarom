@@ -1,0 +1,95 @@
+# ============================================
+# Yarom - GPU Dockerfile (NVIDIA CUDA)
+# For local LLM inference with GPU acceleration
+# ============================================
+
+# Stage 1: Builder with CUDA
+FROM nvidia/cuda:12.1-runtime-ubuntu22.04 as builder
+
+# Install Python and build tools
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3.11 \
+    python3.11-venv \
+    python3.11-dev \
+    python3-pip \
+    build-essential \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# Create symlinks
+RUN ln -sf /usr/bin/python3.11 /usr/bin/python && \
+    ln -sf /usr/bin/python3.11 /usr/bin/python3
+
+WORKDIR /app
+
+# Create virtual environment
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+
+# Install Python dependencies with GPU support
+COPY requirements.txt .
+COPY requirements-gpu.txt .
+
+RUN pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir -r requirements.txt && \
+    pip install --no-cache-dir -r requirements-gpu.txt
+
+# ============================================
+# Stage 2: Runtime with CUDA
+FROM nvidia/cuda:12.1-runtime-ubuntu22.04 as runtime
+
+# Labels
+LABEL maintainer="bhumi46"
+LABEL description="Yarom - AI-Powered Productivity Agent (GPU/CUDA)"
+LABEL version="1.0.0"
+
+# Install Python runtime
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3.11 \
+    python3.11-venv \
+    curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && apt-get clean \
+    && ln -sf /usr/bin/python3.11 /usr/bin/python \
+    && ln -sf /usr/bin/python3.11 /usr/bin/python3
+
+# Environment variables
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PATH="/opt/venv/bin:$PATH" \
+    # CUDA settings
+    NVIDIA_VISIBLE_DEVICES=all \
+    NVIDIA_DRIVER_CAPABILITIES=compute,utility \
+    # App-specific
+    LLM_BACKEND=ollama \
+    FORCE_CPU=false \
+    TIMEZONE=UTC \
+    # Ollama default
+    OLLAMA_HOST=http://host.docker.internal:11434
+
+WORKDIR /app
+
+# Copy virtual environment from builder
+COPY --from=builder /opt/venv /opt/venv
+
+# Copy application code
+COPY src/ ./src/
+COPY main.py .
+COPY .env.example .
+
+# Create non-root user
+RUN useradd --create-home --shell /bin/bash yarom && \
+    chown -R yarom:yarom /app
+
+USER yarom
+
+# Create cache directory
+RUN mkdir -p /app/.cache
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
+    CMD python -c "import torch; print(f'CUDA available: {torch.cuda.is_available()}')" || exit 1
+
+# Default command
+ENTRYPOINT ["python", "main.py"]
+CMD ["--help"]

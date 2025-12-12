@@ -1,0 +1,15 @@
+# GPU-specific requirements for Yarom
+# Install these in addition to requirements.txt for GPU support
+
+# PyTorch with CUDA support
+--extra-index-url https://download.pytorch.org/whl/cu121
+torch>=2.1.0
+
+# For local LLM inference
+llama-cpp-python>=0.2.0
+
+# GPU monitoring (optional)
+gpustat>=1.1.1
+
+# ONNX Runtime with GPU
+onnxruntime-gpu>=1.16.0

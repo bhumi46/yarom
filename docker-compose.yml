@@ -1,0 +1,180 @@
+# ============================================
+# Yarom - Docker Compose Configuration
+# Supports CPU, GPU, and development modes
+# ============================================
+
+version: '3.8'
+
+services:
+  # ==========================================
+  # CPU Version (Default)
+  # ==========================================
+  yarom:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: yarom:cpu
+    container_name: yarom-cpu
+    
+    # Mount credentials and config
+    volumes:
+      - ./credentials.json:/app/credentials.json:ro
+      - ./.env:/app/.env:ro
+      - ./token.json:/app/token.json
+      - yarom-cache:/app/.cache
+    
+    # Environment
+    environment:
+      - LLM_BACKEND=${LLM_BACKEND:-openai}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - GOOGLE_SHEET_ID=${GOOGLE_SHEET_ID}
+      - TIMEZONE=${TIMEZONE:-UTC}
+      - FORCE_CPU=true
+    
+    # Interactive mode for CLI
+    stdin_open: true
+    tty: true
+    
+    # Restart policy
+    restart: unless-stopped
+    
+    # Resource limits (CPU)
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 2G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+
+  # ==========================================
+  # GPU Version (NVIDIA)
+  # ==========================================
+  yarom-gpu:
+    build:
+      context: .
+      dockerfile: Dockerfile.gpu
+    image: yarom:gpu
+    container_name: yarom-gpu
+    profiles:
+      - gpu  # Only starts with: docker-compose --profile gpu up
+    
+    # Mount credentials and config
+    volumes:
+      - ./credentials.json:/app/credentials.json:ro
+      - ./.env:/app/.env:ro
+      - ./token.json:/app/token.json
+      - yarom-cache:/app/.cache
+    
+    # Environment
+    environment:
+      - LLM_BACKEND=${LLM_BACKEND:-ollama}
+      - OLLAMA_HOST=${OLLAMA_HOST:-http://host.docker.internal:11434}
+      - OLLAMA_MODEL=${OLLAMA_MODEL:-llama2}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - GOOGLE_SHEET_ID=${GOOGLE_SHEET_ID}
+      - TIMEZONE=${TIMEZONE:-UTC}
+      - FORCE_CPU=false
+      - NVIDIA_VISIBLE_DEVICES=all
+    
+    # GPU access
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+        limits:
+          memory: 8G
+    
+    # Interactive mode
+    stdin_open: true
+    tty: true
+    
+    restart: unless-stopped
+
+  # ==========================================
+  # Ollama Service (Local LLM)
+  # ==========================================
+  ollama:
+    image: ollama/ollama:latest
+    container_name: yarom-ollama
+    profiles:
+      - ollama
+      - gpu
+    
+    volumes:
+      - ollama-models:/root/.ollama
+    
+    ports:
+      - "11434:11434"
+    
+    # GPU access for Ollama
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    
+    restart: unless-stopped
+    
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:11434/api/tags"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ==========================================
+  # Development Version
+  # ==========================================
+  yarom-dev:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: builder  # Use builder stage for dev
+    image: yarom:dev
+    container_name: yarom-dev
+    profiles:
+      - dev
+    
+    # Mount source code for hot reload
+    volumes:
+      - ./src:/app/src
+      - ./main.py:/app/main.py
+      - ./credentials.json:/app/credentials.json:ro
+      - ./.env:/app/.env:ro
+      - ./token.json:/app/token.json
+      - yarom-cache:/app/.cache
+    
+    environment:
+      - LLM_BACKEND=${LLM_BACKEND:-openai}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - GOOGLE_SHEET_ID=${GOOGLE_SHEET_ID}
+      - TIMEZONE=${TIMEZONE:-UTC}
+      - PYTHONDONTWRITEBYTECODE=1
+    
+    working_dir: /app
+    command: ["python", "main.py", "start"]
+    
+    stdin_open: true
+    tty: true
+
+# ==========================================
+# Volumes
+# ==========================================
+volumes:
+  yarom-cache:
+    driver: local
+  ollama-models:
+    driver: local
+
+# ==========================================
+# Networks
+# ==========================================
+networks:
+  default:
+    name: yarom-network
